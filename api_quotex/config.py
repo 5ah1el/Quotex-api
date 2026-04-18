@@ -27,7 +27,7 @@ class TradingConfig:
     min_duration: int = 30
     max_duration: int = 14400
     max_concurrent_orders: int = 10
-    default_timeout: float = 30.0
+    default_timeout: float = 45.0
 
 @dataclass
 class LoggingConfig:

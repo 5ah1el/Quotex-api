@@ -138,11 +138,31 @@ class AsyncWebSocketClient:
         # Pending event from '451-["event",{"_placeholder":true}]'
         self._pending_binary_event: Optional[str] = None
 
+    def _is_ws_closed(self) -> bool:
+        """Check if websocket is closed (compatible with all websockets versions)"""
+        if self.websocket is None:
+            return True
+        
+        # websockets v14+ uses .open property
+        if hasattr(self.websocket, 'open'):
+            return not self.websocket.open
+            
+        # websockets v13+ uses .closed_state
+        if hasattr(self.websocket, 'closed_state'):
+            return self.websocket.closed_state is not None
+            
+        # older versions use .closed
+        try:
+            return self.websocket.closed
+        except AttributeError:
+            # If all else fails, check if we can send/recv
+            return False
+
     @property
     def is_connected(self) -> bool:
         return (
             self.websocket is not None
-            and not self.websocket.closed
+            and not self._is_ws_closed()
             and self.connection_info is not None
             and self.connection_info.status == ConnectionStatus.CONNECTED
             and self.websocket_is_connected
@@ -158,6 +178,7 @@ class AsyncWebSocketClient:
                 ssl_context.minimum_version = ssl.TLSVersion.TLSv1_3
                 ssl_context.options = (ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1) | ssl.OP_NO_TLSv1_2
                 ws_version = pkg_resources.get_distribution("websockets").version
+                ws_major_version = float(ws_version.split('.')[0])
                 connect_kwargs = {
                     "uri": url,
                     "ssl": ssl_context,
@@ -165,7 +186,10 @@ class AsyncWebSocketClient:
                     "ping_timeout": 5,
                     "close_timeout": CONNECTION_SETTINGS["close_timeout"],
                 }
-                if float(ws_version.split('.')[0]) >= 8:
+                # websockets v13+ uses 'additional_headers', v8-12 uses 'extra_headers', <v8 uses 'headers'
+                if ws_major_version >= 13:
+                    connect_kwargs["additional_headers"] = DEFAULT_HEADERS
+                elif ws_major_version >= 8:
                     connect_kwargs["extra_headers"] = DEFAULT_HEADERS
                 else:
                     connect_kwargs["headers"] = DEFAULT_HEADERS
@@ -255,7 +279,7 @@ class AsyncWebSocketClient:
         Uses a short delayed flush to coalesce bursts; messages are sent as separate frames
         to preserve Socket.IO framing (no concatenation).
         """
-        if not self.websocket or self.websocket.closed:
+        if not self.websocket or self._is_ws_closed():
             self.websocket_is_connected = False
             raise WebSocketError("WebSocket is not connected")
 
@@ -521,7 +545,7 @@ class AsyncWebSocketClient:
         while self._running and self.websocket:
             try:
                 await asyncio.sleep(25)
-                if self.websocket and not self.websocket.closed:
+                if self.websocket and not self._is_ws_closed():
                     await self.send_message("2")
                     if self.connection_info:
                         self.connection_info = ConnectionInfo(

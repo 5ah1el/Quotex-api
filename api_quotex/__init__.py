@@ -25,6 +25,9 @@ from .models import (
 )
 from .constants import ASSETS, REGIONS, TIMEFRAMES
 from .login import get_ssid, load_config, save_config
+from .signal_engine import SignalEngine
+from .live_stream import QuotexLiveStream
+from .simulated_feed import SimulatedPriceFeed
 # Import monitoring components
 from .monitoring import (
     ErrorMonitor,
@@ -63,6 +66,10 @@ __all__ = [
     "get_ssid",
     "load_config",
     "save_config",
+    # Signal generation and live streaming
+    "SignalEngine",
+    "QuotexLiveStream",
+    "SimulatedPriceFeed",
     # Monitoring and error handling
     "ErrorMonitor",
     "HealthChecker",

@@ -120,6 +120,7 @@ class AsyncQuotexClient:
         self._candle_requests: Dict[str, asyncio.Future] = {}
         self._balance_requests: Dict[str, asyncio.Future] = {}
         self._payout_data: Dict[str, float] = {}
+        self._last_prices: Dict[str, float] = {}
         self._server_time: Optional[ServerTime] = None
         self._event_callbacks: Dict[str, List[Callable]] = defaultdict(list)
         # Mapping between requestId and server order id; plus reverse index
@@ -147,6 +148,8 @@ class AsyncQuotexClient:
         }
         # Fast store for instant candle reads
         self._fast_store = FastCandleStore()
+        
+        print(f"🚀 AsyncQuotexClient v2.0.1 Initialized (Sub: {hasattr(self, 'subscribe_asset')})")
 
         logger.info(
             f"Initialized Quotex client (demo={is_demo}, persistent={persistent_connection}) with enhanced monitoring"
@@ -475,7 +478,10 @@ class AsyncQuotexClient:
 
             logger.warning("Balance not available after request, continuing to wait...")
             await asyncio.sleep(1)
-            return await self.get_balance()
+            # Don't recursively call - just return None if still not available
+            if self._balance:
+                return self._balance
+            return None
 
         except Exception as e:
             logger.error(f"Error getting balance: {str(e)}")
@@ -652,6 +658,21 @@ class AsyncQuotexClient:
     # endregion
 
     # region Asset Management
+    async def subscribe_asset(self, asset: str) -> None:
+        """Subscribe to real-time ticks for an asset"""
+        try:
+            sanitized = sanitize_symbol(asset).replace("_OTC", "_otc")
+            msg = f'42["instruments/follow","{sanitized}"]'
+            await self.send_message(msg)
+            await self.request_chart_notifications(sanitized)
+        except Exception as e:
+            logger.error(f"Failed to subscribe to asset {asset}: {str(e)}")
+
+    def get_last_price(self, asset: str) -> Optional[float]:
+        """Get the last known price for an asset"""
+        sanitized = sanitize_symbol(asset).replace("_OTC", "_otc")
+        return self._last_prices.get(sanitized)
+
     async def get_available_assets(self) -> Dict[str, Dict[str, Any]]:
         while True:
             try:
@@ -1458,6 +1479,13 @@ class AsyncQuotexClient:
 
     async def _on_price_update(self, data: Dict[str, Any]) -> None:
         logger.debug(f"Price update received: {data}")
+        try:
+            symbol = data.get("symbol")
+            price = data.get("price")
+            if symbol and price is not None:
+                self._last_prices[symbol] = float(price)
+        except Exception:
+            pass
         await self._emit_event("price_update", data)
 
     async def _on_quote_stream(self, data: Dict[str, Any]) -> None:
